@@ -54,8 +54,18 @@ function specimen(input: unknown): Specimen {
       case 'close': event = {action, lot, round}; break;
       case 'retest':
       case 'void':
+      case 'revoke':
         event = {action, lot, round, reason: note(text(row,'reason'))};
         break;
+      case 'delegate': {
+        const target = ['target','delegate','delegateMeter','targetMeter','to']
+          .map(key => row[key]).find(value => value !== undefined);
+        if (typeof target !== 'number' || !target) {
+          throw new FormatError('fixture', 'delegate needs a nonzero instrument number');
+        }
+        event = {action, lot, round, target: uint(target, 'delegate meter'), reason: note(text(row,'reason'))};
+        break;
+      }
       default:
         throw new FormatError('fixture', 'unknown fixture action');
     }

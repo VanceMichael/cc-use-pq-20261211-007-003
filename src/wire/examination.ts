@@ -6,14 +6,33 @@ export type Crop = typeof CROPS[number];
 export const TESTS = ['moisture', 'foreignMatter', 'damaged'] as const;
 export type Measure = typeof TESTS[number];
 
+/**
+ * A retest round may be handed to another instrument. The event names the
+ * instrument that is expected to carry out that specific round. The optional
+ * aliases keep fixture files readable; `target` is the canonical field.
+ */
+export interface DelegationTarget {
+  target?: number;
+  delegate?: number;
+  delegateMeter?: number;
+  targetMeter?: number;
+  to?: number;
+}
+
 export type Examination =
   | {action: 'open'; lot: string; crop: Crop; grams: number}
   | {action: 'reading'; lot: string; round: number; metric: Measure; basisPoints: number}
   | {action: 'close'; lot: string; round: number}
   | {action: 'retest'; lot: string; round: number; reason: string}
-  | {action: 'void'; lot: string; round: number; reason: string};
+  | {action: 'void'; lot: string; round: number; reason: string}
+  | ({action: 'delegate'; lot: string; round: number; reason: string} & DelegationTarget)
+  | {action: 'revoke'; lot: string; round: number; reason: string};
 
-const KINDS = {open: 1, reading: 2, close: 3, retest: 4, void: 5} as const;
+export function delegatedMeter(event: Extract<Examination, {action: 'delegate'}>): number | undefined {
+  return event.target ?? event.delegate ?? event.delegateMeter ?? event.targetMeter ?? event.to;
+}
+
+const KINDS = {open: 1, reading: 2, close: 3, retest: 4, void: 5, delegate: 6, revoke: 7} as const;
 export interface InstrumentRecord {
   meter: number;
   serial: number;
@@ -62,6 +81,16 @@ export function decode(frame: Envelope): InstrumentRecord {
     case KINDS.void:
       event = {action: 'void', lot, round: round(input.u16()), reason: note(input.text())};
       break;
+    case KINDS.delegate: {
+      const roundNumber = round(input.u16());
+      const target = input.u32();
+      if (!target) throw new FormatError('delegate', 'the delegated instrument must be nonzero');
+      event = {action: 'delegate', lot, round: roundNumber, target, reason: note(input.text())};
+      break;
+    }
+    case KINDS.revoke:
+      event = {action: 'revoke', lot, round: round(input.u16()), reason: note(input.text())};
+      break;
     default:
       throw new FormatError('event-type', 'unknown examination operation');
   }
@@ -85,6 +114,17 @@ export function encode(event: Examination, meter: number, serial: number): Buffe
       break;
     case 'retest':
     case 'void':
+      payload.u16(round(event.round)).text(note(event.reason));
+      break;
+    case 'delegate': {
+      const target = delegatedMeter(event);
+      if (target === undefined || !target) {
+        throw new FormatError('delegate', 'the delegated instrument must be nonzero');
+      }
+      payload.u16(round(event.round)).u32(uint(target, 'delegate meter')).text(note(event.reason));
+      break;
+    }
+    case 'revoke':
       payload.u16(round(event.round)).text(note(event.reason));
       break;
   }

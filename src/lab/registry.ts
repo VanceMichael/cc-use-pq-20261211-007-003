@@ -1,6 +1,7 @@
 import {FormatError} from '../wire/bytes.js';
 import {type InstrumentRecord, TESTS} from '../wire/examination.js';
-import {activeRound, applyExamination, type Lot, lotPhase, nextExpected, type Rejection} from './lots.js';
+import {activeRound, applyExamination, authorizedMeter, currentDelegation, type Lot, lotPhase,
+        nextExpected, type Rejection} from './lots.js';
 
 export type RegisterResult =
   | {state: 'accepted'; lot: string}
@@ -87,6 +88,7 @@ export class Registry {
 export function lotView(lot: Lot) {
   const round = activeRound(lot);
   const phase = lotPhase(lot);
+  const delegation = currentDelegation(round);
   return {
     id: lot.id,
     crop: lot.crop,
@@ -94,10 +96,13 @@ export function lotView(lot: Lot) {
     meter: lot.intake.meter,
     phase,
     round: round.number,
+    activeMeter: authorizedMeter(lot, round),
+    ...(delegation ? {delegatedTo: delegation.meter, delegatedBy: delegation.request.meter} : {}),
     readings: TESTS.filter(metric => round.readings[metric]).map(metric => ({
       metric,
       basisPoints: round.readings[metric]!.basisPoints,
       sourceSerial: round.readings[metric]!.serial,
+      sourceMeter: round.readings[metric]!.meter,
     })),
     ...(round.close ? {verdict: structuredClone(round.close.verdict)} : {}),
     ...(lot.void ? {voidReason: lot.void.reason} : {}),

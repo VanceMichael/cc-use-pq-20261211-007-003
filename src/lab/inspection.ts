@@ -1,4 +1,4 @@
-import {type Lot, type Evidence, lotPhase, activeRound} from './lots.js';
+import {type Lot, type Evidence, activeRound, authorizedMeter, currentDelegation, lotPhase} from './lots.js';
 import {TESTS} from '../wire/examination.js';
 
 export function roundHistory(lot: Lot) {
@@ -7,16 +7,23 @@ export function roundHistory(lot: Lot) {
     crop: lot.crop,
     status: lotPhase(lot),
     intake: lot.intake,
-    rounds: lot.history.map(round => ({
-      number: round.number,
-      state: round.close ? round.close.verdict.qualified ? 'qualified' : 'failed' : 'collecting',
-      readings: TESTS.flatMap(metric => {
-        const reading = round.readings[metric];
-        return reading ? [{metric, ...reading}] : [];
-      }),
-      ...(round.retest ? {retest: round.retest} : {}),
-      ...(round.close ? {close: round.close} : {}),
-    })),
+    rounds: lot.history.map(round => {
+      const delegation = currentDelegation(round);
+      return {
+        number: round.number,
+        state: round.close ? round.close.verdict.qualified ? 'qualified' : 'failed' : 'collecting',
+        meter: authorizedMeter(lot, round),
+        readings: TESTS.flatMap(metric => {
+          const reading = round.readings[metric];
+          return reading ? [{metric, ...reading}] : [];
+        }),
+        ...(round.delegations?.length ? {delegations: round.delegations} : {}),
+        ...(delegation ? {delegatedTo: delegation.meter} : {}),
+        ...(round.excluded?.length ? {excluded: round.excluded} : {}),
+        ...(round.retest ? {retest: round.retest} : {}),
+        ...(round.close ? {close: round.close} : {}),
+      };
+    }),
     ...(lot.void ? {withdrawal: lot.void} : {}),
   };
 }
